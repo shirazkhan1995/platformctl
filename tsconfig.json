@@ -1,10 +1,17 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
+  //
+  // This config is what the editor and `npm run typecheck` use, so it INCLUDES
+  // test files — vitest strips types without checking them, so this is the only
+  // thing standing between you and a type error in a test going unnoticed.
+  // The build uses tsconfig.build.json instead, which drops the tests so they
+  // never reach dist/.
+  "exclude": ["dist", "node_modules"],
+  "include": ["src/**/*.ts"],
   "compilerOptions": {
     // File Layout
     "rootDir": "./src",
     "outDir": "./dist",
-
     // Environment Settings
     // See also https://aka.ms/tsconfig/module
     "module": "nodenext",
@@ -39,5 +46,5 @@
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-  }
+  },
 }

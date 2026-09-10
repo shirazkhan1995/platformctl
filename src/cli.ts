@@ -1,13 +1,19 @@
 #!/usr/bin/env node
 
+// This file is wiring only: it describes the command line, hands plain data to
+// a command function, and turns what comes back into output and an exit code.
+// No business logic lives here, and nothing below this layer knows commander
+// exists.
+
 // commander is the library that reads what the user typed and hands it to us
 // in a usable shape. `Command` is the class we build our CLI out of.
 import { Command } from "commander";
+import { createService } from "./commands/create-service.js";
 
-// The shape of the flags we define below. Writing them down as types means
-// TypeScript catches typos like `options.langauge` instead of us finding out
-// at runtime.
-type CreateServiceOptions = { lang: string; dir: string };
+// The flags commander parses for create-service. This is deliberately not the
+// same type as CreateServiceInput: that one is what the command needs, this one
+// is what the terminal gives us, and translating between them is this file's job.
+type CreateServiceFlags = { lang: string; dir: string };
 type GlobalOptions = { json: boolean; dryRun: boolean };
 
 // `program` is the root command — it represents `platformctl` itself.
@@ -30,13 +36,6 @@ program
   // back as `dryRun`.
   .option("--dry-run", "show what would happen without changing anything", false);
 
-// The name the user gives us ends up as a Kubernetes resource name, a DNS label
-// in the preview URL, and a container image tag. All three only accept lowercase
-// letters, digits and hyphens, starting and ending with a letter or digit.
-// So we check it here, at the front door, rather than failing three layers down.
-const VALID_NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
-const MAX_NAME_LENGTH = 63;
-
 program
   .command("create-service")
   .description("scaffold a new service from a template")
@@ -57,53 +56,42 @@ program
   // command's options, then the command object itself. We take that third
   // parameter so our errors can be reported against create-service rather than
   // against the root program.
-  .action((name: string, options: CreateServiceOptions, command: Command) => {
-    // Global flags belong to `program`, not to this subcommand, so we read
-    // them from there.
+  .action(async (name: string, flags: CreateServiceFlags, command: Command) => {
+    // Global flags belong to `program`, not to this subcommand.
     const globals = program.opts<GlobalOptions>();
 
-    if (name.length > MAX_NAME_LENGTH || !VALID_NAME.test(name)) {
-      // Turn what they typed into something that would have worked, so the
-      // error can suggest a fix instead of just complaining.
-      const suggestion = name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-") // anything not allowed becomes a hyphen
-        .replace(/^-+|-+$/g, "") // no leading or trailing hyphens
-        .slice(0, MAX_NAME_LENGTH);
+    const result = await createService({
+      name,
+      lang: flags.lang,
+      dir: flags.dir,
+      dryRun: globals.dryRun,
+    });
 
-      // .error() prints to stderr and exits with a non-zero code, which is how
-      // a script or a CI job knows the command failed. Calling it on `command`
-      // rather than `program` means the usage line it prints is the one for
-      // create-service, which is what the user actually got wrong.
-      command.error(
-        `error: "${name}" is not a valid service name.\n` +
-          `Use lowercase letters, digits and hyphens (max ${MAX_NAME_LENGTH} characters).` +
-          (suggestion ? ` Did you mean "${suggestion}"?` : ""),
-      );
+    // .error() prints to stderr and exits non-zero, which is how a script or a
+    // CI job knows we failed. Calling it on `command` rather than `program`
+    // means the usage line it prints is create-service's — the thing the user
+    // actually got wrong. Its return type is `never`, so after this block
+    // TypeScript knows `result.plan` exists.
+    if (!result.ok) {
+      command.error(result.error);
     }
 
-    // For now we just report what we worked out. Writing the files is the next
-    // step — keeping them separate means that when scaffolding breaks, we
-    // already know the argument parsing is fine.
+    const { plan } = result;
+
     if (globals.json) {
       // In JSON mode nothing else may go to stdout, or piping our output into
       // another tool (`platformctl ... --json | jq`) would break.
-      console.log(
-        JSON.stringify(
-          { name, lang: options.lang, dir: options.dir, dryRun: globals.dryRun },
-          null,
-          2,
-        ),
-      );
+      console.log(JSON.stringify(plan, null, 2));
       return;
     }
 
-    console.log(`Would create service "${name}"`);
-    console.log(`  template   ${options.lang}`);
-    console.log(`  directory  ${options.dir}`);
-    console.log(`  dry run    ${globals.dryRun}`);
+    console.log(`Would create service "${plan.name}"`);
+    console.log(`  template   ${plan.lang}`);
+    console.log(`  directory  ${plan.dir}`);
+    console.log(`  dry run    ${plan.dryRun}`);
   });
 
-// Everything above only *described* the CLI. parse() reads the real command line
-// and runs the matching action.
-program.parse();
+// Everything above only *described* the CLI. parseAsync() reads the real command
+// line and runs the matching action. We await it so that a failure inside an
+// async action surfaces as an error rather than an unhandled rejection.
+await program.parseAsync();

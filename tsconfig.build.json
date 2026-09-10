@@ -1,0 +1,9 @@
+{
+  // The build config. Identical to tsconfig.json except that test files are
+  // excluded, so they are never emitted into dist/ and never published.
+  //
+  // `exclude` replaces the parent's list rather than adding to it, which is why
+  // dist and node_modules are repeated here.
+  "extends": "./tsconfig.json",
+  "exclude": ["**/*.test.ts", "dist", "node_modules"]
+}

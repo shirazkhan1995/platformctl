@@ -1,13 +1,21 @@
 {
   "name": "platformctl",
-  "bin": { "platformctl": "./dist/cli.js" },
-  "engines": { "node": ">=22" },
+  "bin": {
+    "platformctl": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "",
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "dev": "tsx src/cli.ts"
   },
   "repository": {
